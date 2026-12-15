@@ -78,11 +78,13 @@ final class RpcDispatcher {
      */
     JSONObject dispatch(String action, JSONObject p, long deadline, String callerName, long leaseTtlMs) {
         boolean mutating = MUTATING.contains(action);
-        boolean showOverlay = OVERLAY_ACTIONS.contains(action);
-        PhoneAccessibilityService ax = showOverlay ? PhoneAccessibilityService.instance : null;
+        boolean isSleepGlobal = "global_action".equals(action) && "sleep".equalsIgnoreCase(p.optString("action"));
+        boolean isWakeGlobal = "global_action".equals(action) && "wake".equalsIgnoreCase(p.optString("action"));
+        boolean showOverlay = OVERLAY_ACTIONS.contains(action) && !isSleepGlobal;
+        PhoneAccessibilityService ax = OVERLAY_ACTIONS.contains(action) ? PhoneAccessibilityService.instance : null;
         // A read can carry the previous control's full TTL. Never renew from the read path.
         ControlScreenHold hold = ax == null || !mutating || leaseTtlMs <= 0
-                || ("global_action".equals(action) && "wake".equalsIgnoreCase(p.optString("action")))
+                || isWakeGlobal || isSleepGlobal
                 ? null : ax.screenHold;
         // Capture before checking pause so a quick pause/resume also invalidates this request.
         long ticket = hold == null ? 0 : hold.generation();
@@ -93,7 +95,7 @@ final class RpcDispatcher {
             return BridgeException.guarded("paused", "DroidPod is paused on the phone.").toJson(true);
         }
         if (!mutating) {
-            boolean overlayStarted = startOverlay(ax, callerName, action);
+            boolean overlayStarted = showOverlay && startOverlay(ax, callerName, action);
             JSONObject result;
             try {
                 result = dispatchInner(action, p, deadline);
@@ -120,7 +122,7 @@ final class RpcDispatcher {
             // Node ids from before this input are no longer added to by a find.
             PhoneAccessibilityService service = PhoneAccessibilityService.instance;
             if (service != null) service.noteInput();
-            overlayStarted = startOverlay(ax, callerName, action);
+            overlayStarted = showOverlay && startOverlay(ax, callerName, action);
             if (hold != null && overlayStarted) provisional = hold.begin(ticket, leaseTtlMs);
             try {
                 result = dispatchInner(action, p, deadline);
@@ -159,6 +161,7 @@ final class RpcDispatcher {
     private static boolean startOverlay(PhoneAccessibilityService ax, String callerName, String action) {
         if (ax == null) return false;
         if (ax.sensitiveOnScreen() != null) {
+            ax.cancelAutoSleep();
             ax.screenHold.cancel();
             ax.hideOverlay();
             return false;
@@ -170,6 +173,7 @@ final class RpcDispatcher {
     private void finishOverlay(PhoneAccessibilityService ax, JSONObject result, long leaseTtlMs) {
         String code = result != null ? result.optString("error_code", "") : "";
         if ("blocked_app".equals(code) || "paused".equals(code) || ax.sensitiveOnScreen() != null) {
+            ax.cancelAutoSleep();
             ax.screenHold.cancel();
             ax.hideOverlay();
             return;
@@ -383,6 +387,12 @@ final class RpcDispatcher {
         // Reading the tree of DroidPod's own screen is allowed (the pairing code
         // is redacted); capturing its pixels or operating it is not.
         boolean readsTree = "get_tree".equals(action) || "wait".equals(action) || "find".equals(action);
+        boolean isGlobalWakeOrSleep = "global_action".equals(action)
+                && ("wake".equalsIgnoreCase(p.optString("action")) || "sleep".equalsIgnoreCase(p.optString("action")));
+        if ((readsTree || SCREEN_INPUTS.contains(action) || ("global_action".equals(action) && !isGlobalWakeOrSleep))
+                && Prefs.autoWake(ctx) && !ax.isScreenOn()) {
+            PhoneAccessibilityService.wakeScreen(ctx);
+        }
         if (readsTree || SCREEN_INPUTS.contains(action)) {
             ax.guardScreen(!readsTree);
         }

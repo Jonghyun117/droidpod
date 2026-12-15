@@ -218,9 +218,9 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "phone_global_action",
-		"description": "System action: back, home, recents, notifications (open the shade) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
+		"description": "System action: back, home, recents, notifications (open the shade), wake or sleep. wake reports honestly whether the screen came on and cannot unlock a locked phone. sleep turns off/locks the screen.",
 		"inputSchema": schema([]string{"action"}, map[string]any{
-			"action":      enumProp("", "back", "home", "recents", "notifications", "wake"),
+			"action":      enumProp("", "back", "home", "recents", "notifications", "wake", "sleep"),
 			"return_tree": returnTreeProp,
 		}),
 	},

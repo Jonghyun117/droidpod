@@ -284,11 +284,14 @@ public final class AgentOverlay {
      */
     private volatile boolean shownHint;
     private volatile boolean suppressedHint;
+    private volatile boolean blackModeHint;
 
     // Everything below is touched on the main thread only.
     private OverlayView view;
+    private WindowManager.LayoutParams windowParams;
     private boolean attached;
     private boolean suppressed;
+    private boolean blackMode;
 
     private boolean inFlight;
     private boolean visible;
@@ -314,7 +317,9 @@ public final class AgentOverlay {
      */
     public void onActionStart(String callerName, String action) {
         final String owner = sanitizeOwner(callerName);
+        final boolean black = Prefs.blackScreenOverlay(service);
         shownHint = true;
+        blackModeHint = black;
         main.post(() -> {
             main.removeCallbacks(expireTask);
             main.removeCallbacks(detachTask);
@@ -322,6 +327,8 @@ public final class AgentOverlay {
             inFlight = true;
             activeUntil = now + ACTION_MIN_MS;
             fadeOutAt = 0L;
+            boolean modeChanged = blackMode != black;
+            blackMode = black;
             boolean fresh = !visible;
             if (fresh) {
                 visible = true;
@@ -329,12 +336,25 @@ public final class AgentOverlay {
             }
             shownHint = true;
             ensureAttached();
+            if (modeChanged) applyWindowBrightness();
             if (view != null) {
                 if (fresh) view.resetForShow(now);
                 view.setOwner(owner);
                 view.setVisibility(suppressed ? View.INVISIBLE : View.VISIBLE);
                 view.postInvalidateOnAnimation();
             }
+        });
+    }
+
+    /** Re-reads the black screen overlay setting while the overlay is active. */
+    public void refreshMode() {
+        final boolean black = Prefs.blackScreenOverlay(service);
+        blackModeHint = black;
+        main.post(() -> {
+            blackMode = black;
+            if (!attached || view == null) return;
+            applyWindowBrightness();
+            view.invalidate();
         });
     }
 
@@ -430,7 +450,7 @@ public final class AgentOverlay {
 
     private long glide(final float x, final float y, final boolean hasKeep,
             final float kl, final float kt, final float kr, final float kb) {
-        if (!shownHint || suppressedHint) return 0L;
+        if (!shownHint || suppressedHint || blackModeHint) return 0L;
         if (Looper.myLooper() == Looper.getMainLooper()) {
             startGlide(x, y, hasKeep, kl, kt, kr, kb);
             return 0L;
@@ -516,12 +536,27 @@ public final class AgentOverlay {
 
     private void beginFadeOut() {
         if (!visible || inFlight) return;
+        if (blackMode) {
+            detachNow();
+            return;
+        }
         fadeOutAt = SystemClock.uptimeMillis();
         main.removeCallbacks(detachTask);
         // The view detaches itself when the fade completes; this only fires if
         // frames stopped arriving (screen off, or hidden for a screenshot).
         main.postDelayed(detachTask, FADE_OUT_MS + 160L);
         if (view != null) view.postInvalidateOnAnimation();
+    }
+
+    private void applyWindowBrightness() {
+        if (!attached || view == null || wm == null || windowParams == null) return;
+        float want = blackMode ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        if (windowParams.screenBrightness == want) return;
+        windowParams.screenBrightness = want;
+        try {
+            wm.updateViewLayout(view, windowParams);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void ensureAttached() {
@@ -542,6 +577,7 @@ public final class AgentOverlay {
             lp.setTitle(WINDOW_TITLE);
             // The overlay runs its own enter and exit; hideNow must be instant.
             lp.windowAnimations = 0;
+            lp.screenBrightness = blackMode ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
             if (Build.VERSION.SDK_INT >= 30) {
                 // Cover the whole display, including the bar regions and every
                 // cutout, so the line sits on the physical edge and view
@@ -551,11 +587,13 @@ public final class AgentOverlay {
             } else {
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             }
+            windowParams = lp;
             wm.addView(view, lp);
             attached = true;
         } catch (Throwable t) {
             Log.w(TAG, "Could not attach AgentOverlay: " + t.getMessage());
             attached = false;
+            windowParams = null;
         }
     }
 
@@ -578,6 +616,7 @@ public final class AgentOverlay {
             }
         } finally {
             attached = false;
+            windowParams = null;
         }
     }
 
@@ -1267,6 +1306,15 @@ public final class AgentOverlay {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
+            if (blackMode) {
+                if (fadeOutAt > 0L) {
+                    main.removeCallbacks(detachTask);
+                    main.post(detachTask);
+                    return;
+                }
+                canvas.drawColor(0xFF000000);
+                return;
+            }
             updateGeometry(w, h);
             layoutLabel(w, h);
             getLocationOnScreen(locOnScreen);

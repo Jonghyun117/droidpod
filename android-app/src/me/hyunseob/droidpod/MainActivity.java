@@ -712,18 +712,14 @@ public class MainActivity extends Activity {
         container.addView(netCard);
 
         LinearLayout displayCard = card();
-        String keepTitle = getString(R.string.keep_screen_on_title);
-        TextView keepDesc = text(getString(R.string.keep_screen_on_detail), 12, TEXT_DIM, false);
-        keepDesc.setLineSpacing(dp(2), 1f);
-        Switch keepScreen = new Switch(this);
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        keepScreen.setThumbTintList(new ColorStateList(states, new int[] {GREEN, GRAY}));
-        keepScreen.setTrackTintList(new ColorStateList(states, new int[] {withAlpha(GREEN, 0x66), BUTTON_STROKE}));
-        keepScreen.setMinHeight(dp(48));
-        keepScreen.setContentDescription(keepTitle);
-        keepScreen.setChecked(Prefs.keepScreenOn(this));
-        keepScreen.setOnCheckedChangeListener((v, on) -> Prefs.setKeepScreenOn(this, on));
-        displayCard.addView(settingRow(keepTitle, keepDesc, keepScreen));
+        addDisplayToggle(displayCard, R.string.keep_screen_on_title, R.string.keep_screen_on_detail,
+                Prefs.keepScreenOn(this), on -> Prefs.setKeepScreenOn(this, on), false);
+        addDisplayToggle(displayCard, R.string.auto_wake_title, R.string.auto_wake_detail,
+                Prefs.autoWake(this), on -> Prefs.setAutoWake(this, on), true);
+        addDisplayToggle(displayCard, R.string.auto_sleep_title, R.string.auto_sleep_detail,
+                Prefs.autoSleep(this), on -> Prefs.setAutoSleep(this, on), true);
+        addDisplayToggle(displayCard, R.string.black_screen_title, R.string.black_screen_detail,
+                Prefs.blackScreenOverlay(this), on -> Prefs.setBlackScreenOverlay(this, on), true);
         container.addView(displayCard, topMargin(14));
 
         // 2) Notification Webhook Card
@@ -1868,9 +1864,39 @@ public class MainActivity extends Activity {
         pendingSetupDialog = dialog;
     }
 
+    private static volatile boolean resumed;
+
+    static boolean isResumed() {
+        return resumed;
+    }
+
+    private interface ToggleSink {
+        void onToggle(boolean enabled);
+    }
+
+    private void addDisplayToggle(LinearLayout card, int titleRes, int detailRes, boolean checked,
+            ToggleSink sink, boolean withDivider) {
+        if (withDivider) addDivider(card, 14);
+        String title = getString(titleRes);
+        TextView desc = text(getString(detailRes), 12, TEXT_DIM, false);
+        desc.setLineSpacing(dp(2), 1f);
+        Switch sw = new Switch(this);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(states, new int[] {GREEN, GRAY}));
+        sw.setTrackTintList(new ColorStateList(states, new int[] {withAlpha(GREEN, 0x66), BUTTON_STROKE}));
+        sw.setMinHeight(dp(48));
+        sw.setContentDescription(title);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener((v, on) -> sink.onToggle(on));
+        if (withDivider) card.addView(settingRow(title, desc, sw), topMargin(14));
+        else card.addView(settingRow(title, desc, sw));
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        PhoneAccessibilityService.cancelAutoSleepNow();
         if (!BridgeState.get().serviceRunning) BridgeService.ensureStarted(this);
         BridgeService.refreshPowerAndDataState(this);
         BridgeService.refreshAlertNotification(this);
@@ -1879,6 +1905,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        resumed = false;
         super.onPause();
         handler.removeCallbacks(refresher);
     }

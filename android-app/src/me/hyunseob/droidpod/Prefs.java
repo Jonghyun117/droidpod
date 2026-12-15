@@ -28,6 +28,12 @@ final class Prefs {
     /** On-screen edge glow, status label and agent cursor while an agent controls the phone, on by default. */
     public static final String KEY_SHOW_OVERLAY = "show_overlay";
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
+    /** Automatically wake the screen before screen/control requests (uses WakeActivity fallback on Android 13+). */
+    private static final String KEY_AUTO_WAKE = "auto_wake";
+    /** Automatically turn the screen off after agent control goes idle. */
+    private static final String KEY_AUTO_SLEEP = "auto_sleep";
+    /** Pure black AMOLED stealth overlay with minimum brightness while an agent is controlling. */
+    private static final String KEY_BLACK_SCREEN = "black_screen_overlay";
     /** How the MCP endpoint is served: {@link #MODE_FUNNEL} (default) or {@link #MODE_TAILNET}. */
     public static final String KEY_NETWORK_MODE = "network_mode";
     public static final String MODE_FUNNEL = "funnel";
@@ -151,7 +157,8 @@ final class Prefs {
     public static void setShowOverlay(Context ctx, boolean enabled) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHOW_OVERLAY, enabled).apply();
         Log.i(TAG, "show_overlay=" + enabled);
-        if (!enabled) PhoneAccessibilityService.hideOverlayNow();
+        if (!enabled && !blackScreenOverlay(ctx)) PhoneAccessibilityService.hideOverlayNow();
+        else PhoneAccessibilityService.refreshOverlayModeNow();
     }
 
     static boolean keepScreenOn(Context ctx) {
@@ -161,6 +168,36 @@ final class Prefs {
     static void setKeepScreenOn(Context ctx, boolean enabled) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_KEEP_SCREEN_ON, enabled).apply();
         if (!enabled) PhoneAccessibilityService.releaseScreenHold();
+    }
+
+    static boolean autoWake(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_WAKE, true);
+    }
+
+    static void setAutoWake(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_WAKE, enabled).apply();
+        Log.i(TAG, "auto_wake=" + enabled);
+    }
+
+    static boolean autoSleep(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_SLEEP, true);
+    }
+
+    static void setAutoSleep(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_SLEEP, enabled).apply();
+        Log.i(TAG, "auto_sleep=" + enabled);
+        if (!enabled) PhoneAccessibilityService.cancelAutoSleepNow();
+    }
+
+    static boolean blackScreenOverlay(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_BLACK_SCREEN, true);
+    }
+
+    static void setBlackScreenOverlay(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_BLACK_SCREEN, enabled).apply();
+        Log.i(TAG, "black_screen_overlay=" + enabled);
+        if (!enabled && !showOverlayEnabled(ctx)) PhoneAccessibilityService.hideOverlayNow();
+        else PhoneAccessibilityService.refreshOverlayModeNow();
     }
 
     public static String webhookUrl(Context ctx) {

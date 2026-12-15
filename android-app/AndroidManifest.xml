@@ -44,6 +44,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:turnScreenOn="true"
+            android:showWhenLocked="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- specialUse, not dataSync: on targetSdk 35+ a dataSync service cannot be
              started from BOOT_COMPLETED and is stopped after 6 hours per day, and
              this server has to come back after a reboot and stay up. -->

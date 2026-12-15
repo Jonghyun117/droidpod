@@ -204,6 +204,7 @@ public class BridgeService extends Service {
         app.getSharedPreferences(Prefs.PREFS, MODE_PRIVATE).edit().putBoolean(Prefs.KEY_PAUSED, paused).commit();
         Log.i(TAG, "paused=" + paused);
         if (paused) {
+            PhoneAccessibilityService.cancelAutoSleepNow();
             PhoneAccessibilityService.releaseScreenHold();
             PhoneAccessibilityService.hideOverlayNow();
         }
@@ -284,7 +285,9 @@ public class BridgeService extends Service {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                        PhoneAccessibilityService.cancelAutoSleepNow();
                         PhoneAccessibilityService.releaseScreenHold();
+                        PhoneAccessibilityService.hideOverlayNow();
                         return;
                     }
                     refreshPowerAndDataState(context);
