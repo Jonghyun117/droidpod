@@ -160,6 +160,7 @@ final class ControlClient {
             throw new IOException("revoke failed (" + status + "): " + res.optString("error", "unknown"));
         }
         dropCachedClient(clientId);
+        PhoneAccessibilityService.cancelAutoSleepNow();
         PhoneAccessibilityService.releaseScreenHold();
         PhoneAccessibilityService.hideOverlayNow();
         return true;
@@ -222,6 +223,7 @@ final class ControlClient {
             bs.clientNames = "";
             bs.connectedClients = Collections.emptyList();
         });
+        PhoneAccessibilityService.cancelAutoSleepNow();
         PhoneAccessibilityService.releaseScreenHold();
         PhoneAccessibilityService.hideOverlayNow();
         return res.optInt("revoked_clients", 0);

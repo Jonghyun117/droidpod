@@ -26,6 +26,8 @@ import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
@@ -88,10 +90,15 @@ public class PhoneAccessibilityService extends AccessibilityService {
             | AccessibilityEvent.TYPE_VIEW_CLICKED
             | AccessibilityEvent.TYPE_VIEW_SELECTED;
 
+    private static final long DEFAULT_AUTO_SLEEP_MS = 15_000L;
+    private static final long MAX_AUTO_SLEEP_MS = 30_000L;
+
     private volatile long lastUiEventAt;
     private volatile String lastAppPackage = "";
     private volatile AgentOverlay overlay;
     final ControlScreenHold screenHold = new ControlScreenHold(this);
+    private final Handler autoSleepHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoSleepTask = this::runAutoSleep;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -124,6 +131,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        cancelAutoSleep();
         screenHold.cancel();
     }
 
@@ -131,6 +139,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         currentEditor = null;
         if (instance == this) instance = null;
+        cancelAutoSleep();
         screenHold.cancel();
         super.onDestroy();
         if (overlay != null) {
@@ -142,8 +151,9 @@ public class PhoneAccessibilityService extends AccessibilityService {
     // ---------------------------------------------------------------- overlay
 
     public void overlayActionStart(String callerName, String action) {
+        cancelAutoSleep();
         AgentOverlay ov = overlay;
-        if (ov != null && Prefs.showOverlayEnabled(this)) {
+        if (ov != null && (Prefs.showOverlayEnabled(this) || Prefs.blackScreenOverlay(this))) {
             ov.onActionStart(callerName, action);
         }
     }
@@ -153,6 +163,30 @@ public class PhoneAccessibilityService extends AccessibilityService {
         if (ov != null) {
             ov.onActionEnd(leaseTtlMs);
         }
+        if (Prefs.autoSleep(this) && !Prefs.isPaused(this)) {
+            long delay = leaseTtlMs > 0
+                    ? Math.max(DEFAULT_AUTO_SLEEP_MS, Math.min(leaseTtlMs, MAX_AUTO_SLEEP_MS)) + 500L
+                    : DEFAULT_AUTO_SLEEP_MS;
+            scheduleAutoSleep(delay);
+        }
+    }
+
+    private void scheduleAutoSleep(long delayMs) {
+        autoSleepHandler.removeCallbacks(autoSleepTask);
+        autoSleepHandler.postDelayed(autoSleepTask, delayMs);
+    }
+
+    void cancelAutoSleep() {
+        autoSleepHandler.removeCallbacks(autoSleepTask);
+    }
+
+    private void runAutoSleep() {
+        if (instance != this || !BridgeState.get().serviceRunning) return;
+        if (!Prefs.autoSleep(this) || Prefs.isPaused(this)) return;
+        if (!isScreenOn() || MainActivity.isResumed() || sensitiveOnScreen() != null) return;
+        screenHold.cancel();
+        hideOverlay();
+        performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
     }
 
     public void hideOverlay() {
@@ -163,6 +197,16 @@ public class PhoneAccessibilityService extends AccessibilityService {
     static void releaseScreenHold() {
         PhoneAccessibilityService ax = instance;
         if (ax != null) ax.screenHold.cancel();
+    }
+
+    static void cancelAutoSleepNow() {
+        PhoneAccessibilityService ax = instance;
+        if (ax != null) ax.cancelAutoSleep();
+    }
+
+    static void refreshOverlayModeNow() {
+        PhoneAccessibilityService ax = instance;
+        if (ax != null && ax.overlay != null) ax.overlay.refreshMode();
     }
 
     public static void hideOverlayNow() {
@@ -182,14 +226,14 @@ public class PhoneAccessibilityService extends AccessibilityService {
      */
     private void aimCursor(int x, int y) throws BridgeException {
         AgentOverlay ov = overlay;
-        if (ov == null || !Prefs.showOverlayEnabled(this)) return;
+        if (ov == null || !Prefs.showOverlayEnabled(this) || Prefs.blackScreenOverlay(this)) return;
         if (ov.glideTo(x, y) > 0) recheckScreen();
     }
 
     /** aimCursor for a whole node: its centre, or wherever in it the cursor already rests. */
     private void aimCursorAt(AccessibilityNodeInfo node, boolean keepIfInside) throws BridgeException {
         AgentOverlay ov = overlay;
-        if (ov == null || node == null || !Prefs.showOverlayEnabled(this)) return;
+        if (ov == null || node == null || !Prefs.showOverlayEnabled(this) || Prefs.blackScreenOverlay(this)) return;
         Rect r = visibleBounds(node);
         if (r == null) return;
         long waited = keepIfInside ? ov.glideInto(r) : ov.glideTo(r.centerX(), r.centerY());
@@ -215,26 +259,26 @@ public class PhoneAccessibilityService extends AccessibilityService {
     /** The cursor presses at a point for as long as the real contact lasts. */
     private void cursorPress(int x, int y, long holdMs) {
         AgentOverlay ov = overlay;
-        if (ov != null && Prefs.showOverlayEnabled(this)) ov.press(x, y, holdMs);
+        if (ov != null && Prefs.showOverlayEnabled(this) && !Prefs.blackScreenOverlay(this)) ov.press(x, y, holdMs);
     }
 
     /** A click or long click delivered as a node action: press at the node's centre. */
     private void cursorPressNode(AccessibilityNodeInfo node, boolean longClick) {
         AgentOverlay ov = overlay;
-        if (ov == null || node == null || !Prefs.showOverlayEnabled(this)) return;
+        if (ov == null || node == null || !Prefs.showOverlayEnabled(this) || Prefs.blackScreenOverlay(this)) return;
         Rect r = visibleBounds(node);
         if (r != null) ov.press(r.centerX(), r.centerY(), longClick ? AgentOverlay.NODE_LONG_HOLD_MS : TAP_MS);
     }
 
     private void cursorDrag(int x1, int y1, int x2, int y2, long durationMs) {
         AgentOverlay ov = overlay;
-        if (ov != null && Prefs.showOverlayEnabled(this)) ov.drag(x1, y1, x2, y2, durationMs);
+        if (ov != null && Prefs.showOverlayEnabled(this) && !Prefs.blackScreenOverlay(this)) ov.drag(x1, y1, x2, y2, durationMs);
     }
 
     /** A scroll delivered as a node action has no finger path; the cursor nudges the way it went. */
     private void cursorNudgeNode(AccessibilityNodeInfo node, String dir) {
         AgentOverlay ov = overlay;
-        if (ov == null || node == null || !Prefs.showOverlayEnabled(this)) return;
+        if (ov == null || node == null || !Prefs.showOverlayEnabled(this) || Prefs.blackScreenOverlay(this)) return;
         Rect r = visibleBounds(node);
         if (r == null) return;
         int dx = "left".equals(dir) ? -1 : "right".equals(dir) ? 1 : 0;
@@ -3571,6 +3615,25 @@ public class PhoneAccessibilityService extends AccessibilityService {
             out.put("is_locked", isLocked());
             return out;
         }
+        if ("sleep".equals(a)) {
+            screenHold.cancel();
+            cancelAutoSleep();
+            hideOverlay();
+            if (!isScreenOn()) {
+                out.put("outcome", BridgeException.SENT);
+                out.put("action", "sleep");
+                out.put("screen_on", false);
+                out.put("already_off", true);
+                return out;
+            }
+            if (!performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) {
+                throw BridgeException.notSent("sleep_failed", "The system refused the sleep action.");
+            }
+            out.put("outcome", BridgeException.SENT);
+            out.put("action", "sleep");
+            out.put("screen_on", false);
+            return out;
+        }
         int code;
         if ("back".equals(a)) code = GLOBAL_ACTION_BACK;
         else if ("home".equals(a)) code = GLOBAL_ACTION_HOME;
@@ -3592,7 +3655,9 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
     /**
      * Tries to turn the screen on and reports whether it actually came on.
-     * ACQUIRE_CAUSES_WAKEUP is gated by the TURN_SCREEN_ON app-op since Android 13.
+     * First tries ACQUIRE_CAUSES_WAKEUP (gated by TURN_SCREEN_ON app-op on
+     * Android 13+), then falls back to a short-lived WakeActivity using
+     * setTurnScreenOn(true), which works reliably on Samsung One UI.
      */
     @SuppressWarnings("deprecation")
     public static boolean wakeScreen(Context ctx) {
@@ -3606,11 +3671,29 @@ public class PhoneAccessibilityService extends AccessibilityService {
                             | PowerManager.ON_AFTER_RELEASE,
                     "DroidPod:WakeLock");
             wl.acquire(3000);
-            long end = now() + 1500;
+            long end = now() + 350;
             while (!pm.isInteractive() && now() < end) sleep(50);
             try {
                 wl.release();
             } catch (RuntimeException ignored) {
+            }
+        } catch (Exception ignored) {
+        }
+        if (pm.isInteractive()) return true;
+
+        try {
+            Context launcher = instance != null ? instance : ctx;
+            Intent intent = new Intent(launcher, WakeActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+            launcher.startActivity(intent);
+            long end = now() + 1000;
+            while (!pm.isInteractive() && now() < end) sleep(50);
+            if (pm.isInteractive()) {
+                long settleEnd = now() + 300;
+                while (WakeActivity.isActive() && now() < settleEnd) sleep(30);
             }
         } catch (Exception ignored) {
         }

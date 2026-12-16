@@ -35,6 +35,24 @@ ScrollView
               Text "Keep screen on while controlling" color=#FFF1F3F5 size=14
               Text "Keeps an unlocked screen on for up to 30 seconds after each control action. Reading does not extend it. Pause releases it immediately." color=#FF9AA4B0 size=12 top=2
             Switch "" color=#FFFFFFFF size=14 on desc="Keep screen on while controlling"
+          View bg=#FF2A3038 top=14
+          LinearLayout top=14
+            LinearLayout
+              Text "Auto-wake screen on requests" color=#FFF1F3F5 size=14
+              Text "Wakes an off display automatically when an agent reads or operates the screen, using a WakeActivity fallback on Android 13+." color=#FF9AA4B0 size=12 top=2
+            Switch "" color=#FFFFFFFF size=14 on desc="Auto-wake screen on requests"
+          View bg=#FF2A3038 top=14
+          LinearLayout top=14
+            LinearLayout
+              Text "Auto-sleep when idle" color=#FFF1F3F5 size=14
+              Text "Turns the screen off automatically once an agent finishes controlling the phone and goes idle." color=#FF9AA4B0 size=12 top=2
+            Switch "" color=#FFFFFFFF size=14 on desc="Auto-sleep when idle"
+          View bg=#FF2A3038 top=14
+          LinearLayout top=14
+            LinearLayout
+              Text "AMOLED black screen while controlling" color=#FFF1F3F5 size=14
+              Text "Covers the screen in pure black at minimum brightness while an agent is active to prevent burn-in and glare. Temporarily hidden during screenshots." color=#FF9AA4B0 size=12 top=2
+            Switch "" color=#FFFFFFFF size=14 on desc="AMOLED black screen while controlling"
         LinearLayout bg=#FF1C2026 stroke=#FF2A3038/1 pad=18,18,18,18 top=14
           LinearLayout
             Text "Notification webhook" color=#FFF1F3F5 size=16
@@ -314,6 +332,24 @@ ScrollView
 -               Text "Keep screen on while controlling" color=#FFF1F3F5 size=14
 -               Text "Keeps an unlocked screen on for up to 30 seconds after each control action. Reading does not extend it. Pause releases it immediately." color=#FF9AA4B0 size=12 top=2
 -             Switch "" color=#FFFFFFFF size=14 on desc="Keep screen on while controlling"
+-           View bg=#FF2A3038 top=14
+-           LinearLayout top=14
+-             LinearLayout
+-               Text "Auto-wake screen on requests" color=#FFF1F3F5 size=14
+-               Text "Wakes an off display automatically when an agent reads or operates the screen, using a WakeActivity fallback on Android 13+." color=#FF9AA4B0 size=12 top=2
+-             Switch "" color=#FFFFFFFF size=14 on desc="Auto-wake screen on requests"
+-           View bg=#FF2A3038 top=14
+-           LinearLayout top=14
+-             LinearLayout
+-               Text "Auto-sleep when idle" color=#FFF1F3F5 size=14
+-               Text "Turns the screen off automatically once an agent finishes controlling the phone and goes idle." color=#FF9AA4B0 size=12 top=2
+-             Switch "" color=#FFFFFFFF size=14 on desc="Auto-sleep when idle"
+-           View bg=#FF2A3038 top=14
+-           LinearLayout top=14
+-             LinearLayout
+-               Text "AMOLED black screen while controlling" color=#FFF1F3F5 size=14
+-               Text "Covers the screen in pure black at minimum brightness while an agent is active to prevent burn-in and glare. Temporarily hidden during screenshots." color=#FF9AA4B0 size=12 top=2
+-             Switch "" color=#FFFFFFFF size=14 on desc="AMOLED black screen while controlling"
 -         LinearLayout bg=#FF1C2026 stroke=#FF2A3038/1 pad=18,18,18,18 top=14
 -           LinearLayout
 -             Text "Notification webhook" color=#FFF1F3F5 size=16
