@@ -3671,8 +3671,12 @@ public class PhoneAccessibilityService extends AccessibilityService {
                             | PowerManager.ON_AFTER_RELEASE,
                     "DroidPod:WakeLock");
             wl.acquire(3000);
-            long end = now() + 350;
-            while (!pm.isInteractive() && now() < end) sleep(50);
+            // Use wall monotonic nanoTime rather than SystemClock.uptimeMillis(),
+            // which is frozen under Robolectric's paused looper.
+            long endNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(350);
+            for (int i = 0; i < 8 && !pm.isInteractive() && System.nanoTime() < endNs; i++) {
+                sleep(50);
+            }
             try {
                 wl.release();
             } catch (RuntimeException ignored) {
@@ -3689,11 +3693,15 @@ public class PhoneAccessibilityService extends AccessibilityService {
                     | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                     | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
             launcher.startActivity(intent);
-            long end = now() + 1000;
-            while (!pm.isInteractive() && now() < end) sleep(50);
+            long endNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1000);
+            for (int i = 0; i < 20 && !pm.isInteractive() && System.nanoTime() < endNs; i++) {
+                sleep(50);
+            }
             if (pm.isInteractive()) {
-                long settleEnd = now() + 300;
-                while (WakeActivity.isActive() && now() < settleEnd) sleep(30);
+                long settleEndNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(300);
+                for (int i = 0; i < 10 && WakeActivity.isActive() && System.nanoTime() < settleEndNs; i++) {
+                    sleep(30);
+                }
             }
         } catch (Exception ignored) {
         }
